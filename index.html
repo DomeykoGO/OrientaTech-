@@ -34,6 +34,12 @@
             background-image: radial-gradient(#cbd5e1 1px, transparent 1px);
             background-size: 24px 24px;
         }
+        /* Resaltado temporal al saltar desde el buscador */
+        .item-destacado {
+            background-color: #dbeafe !important;
+            border-color: #2563eb !important;
+            box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.25);
+        }
     </style>
 </head>
 <body class="text-slate-800 antialiased min-h-screen flex flex-col bg-grid-pattern">
@@ -76,17 +82,28 @@
                     Toca cualquiera de los sectores para visualizar su plano por pisos, ubicación de salas, laboratorios y nomenclatura.
                 </p>
 
-                <!-- Buscador visual (por ahora solo maqueta/visual) -->
-                <div class="max-w-2xl mx-auto">
+                <!-- Buscador interactivo por código o nombre -->
+                <div id="buscador-wrapper" class="max-w-2xl mx-auto relative z-20 text-left">
                     <div class="relative flex items-center bg-white rounded-2xl shadow-sm border border-slate-200/90 focus-within:border-blue-600 focus-within:ring-4 focus-within:ring-blue-500/15 transition-all px-4 py-3">
                         <i data-lucide="search" class="w-5 h-5 text-slate-400 mr-3 shrink-0"></i>
-                        <input type="text"
-                               placeholder="Buscar edificio, sala, laboratorio o zona del campus..."
-                               aria-label="Buscador del campus"
+                        <input id="input-buscador"
+                               type="text"
+                               autocomplete="off"
+                               placeholder="Buscar por código o nombre (ej: DGAE-101, Multimedia, L201, Industrial)..."
+                               aria-label="Buscar sala, código o edificio del campus"
                                class="w-full bg-transparent text-slate-800 placeholder-slate-400 text-sm sm:text-base focus:outline-none">
-                        <span class="ml-3 shrink-0 text-[11px] font-semibold uppercase tracking-wider text-blue-900 bg-blue-50 border border-blue-200/80 px-2.5 py-1 rounded-lg">
-                            Próximamente
-                        </span>
+                        <button id="btn-limpiar-busqueda"
+                                type="button"
+                                onclick="limpiarBusqueda()"
+                                title="Limpiar búsqueda"
+                                class="hidden ml-2 p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors shrink-0">
+                            <i data-lucide="x" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+
+                    <!-- Resultados del buscador -->
+                    <div id="resultados-busqueda"
+                         class="hidden absolute left-0 right-0 mt-2 bg-white rounded-2xl shadow-xl border border-slate-200 max-h-96 overflow-y-auto divide-y divide-slate-100">
                     </div>
                 </div>
             </div>
@@ -119,7 +136,7 @@
                     </div>
                 </button>
 
-                <!-- SECCIÓN ID NORTE (misma proporción 2x2 que ID SUR) -->
+                <!-- SECCIÓN ID NORTE -->
                 <div class="space-y-5">
                     <div class="flex items-center gap-3">
                         <span class="inline-flex items-center px-3.5 py-1 rounded-full bg-blue-950 text-white text-xs sm:text-sm font-extrabold tracking-wider uppercase shadow-2xs">
@@ -423,7 +440,7 @@
                     </div>
 
                     <!-- Sección Inferior: Nomenclatura / Zonas debajo del plano -->
-                    <section class="bg-slate-50 rounded-2xl border-2 border-blue-950/15 shadow-sm p-5 sm:p-6">
+                    <section id="seccion-nomenclatura" class="bg-slate-50 rounded-2xl border-2 border-blue-950/15 shadow-sm p-5 sm:p-6">
                         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 mb-5 border-b-2 border-blue-950/10">
                             <div class="flex items-center gap-2">
                                 <i data-lucide="list-filter" class="w-5 h-5 text-blue-900"></i>
@@ -477,16 +494,56 @@
             return resultado;
         }
 
-        const nomenclaturaBase = [
-            { color: "#1A365D", texto: "Salas", items: ["...", "...", "..."] },
-            { color: "#2F855A", texto: "Baños", items: ["...", "..."] },
-            { color: "#2B6CB0", texto: "Laboratorios", items: ["...", "..."] },
-            { color: "#4A5568", texto: "Oficinas", items: ["...", "...", "..."] },
-            { color: "#553C9A", texto: "Departamentos", items: ["...", "..."] },
-            { color: "#319795", texto: "C.E.C", items: ["..."] },
-            { color: "#B7791F", texto: "Bodega", items: ["...", "..."] },
-            { color: "#D69E2E", texto: "Servicios", items: ["...", "..."] }
-        ];
+        function normalizarTexto(texto = "") {
+            return texto
+                .toString()
+                .normalize("NFD")
+                .replace(/[\u0300-\u036f]/g, "")
+                .toLowerCase()
+                .trim();
+        }
+
+        function escaparHtml(texto = "") {
+            return texto
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;");
+        }
+
+        // Paleta oficial de 7 colores bien diferenciados y armónicos con la interfaz ULS
+        const COLORES_ESPACIOS = {
+            sala: "#1E3A8A",        // Azul marino profundo
+            lab: "#059669",         // Verde esmeralda
+            taller: "#D97706",      // Ámbar / Naranja tostado
+            oficina: "#475569",     // Pizarra / Gris azulado
+            especial: "#DC2626",    // Carmesí / Rojo institucional
+            salon: "#7C3AED",       // Púrpura / Violeta real
+            computacion: "#0891B2"  // Turquesa / Cian
+        };
+
+        // Genera siempre las 7 categorías estándar por piso sin indicadores en el nombre
+        function crearNomenclaturaPiso(datos = {}) {
+            return [
+                { color: COLORES_ESPACIOS.sala, texto: "Sala", items: datos.sala || [] },
+                { color: COLORES_ESPACIOS.lab, texto: "Lab", items: datos.lab || [] },
+                { color: COLORES_ESPACIOS.taller, texto: "Taller", items: datos.taller || [] },
+                { color: COLORES_ESPACIOS.oficina, texto: "Oficina", items: datos.oficina || [] },
+                { color: COLORES_ESPACIOS.especial, texto: "Especial", items: datos.especial || [] },
+                { color: COLORES_ESPACIOS.salon, texto: "Salón", items: datos.salon || [] },
+                { color: COLORES_ESPACIOS.computacion, texto: "Computación", items: datos.computacion || [] }
+            ];
+        }
+
+        const nomenclaturaBase = crearNomenclaturaPiso({
+            sala: ["...", "..."],
+            lab: ["...", "..."],
+            taller: ["..."],
+            oficina: ["...", "..."],
+            especial: ["..."],
+            salon: ["..."],
+            computacion: ["..."]
+        });
 
         // Configuración de sectores divididos por ID NORTE / ID SUR + EXTERIOR
         const datosSectores = {
@@ -553,7 +610,67 @@
                 },
                 rotacionDesktop: 0,
                 rotacionMobile: 0,
-                nomenclatura: nomenclaturaBase
+                pisosData: {
+                    "Piso 1": crearNomenclaturaPiso({
+                        sala: crearListaUnica([
+                            "CETEFI-101 — Sala Multimedia 1",
+                            "CETEFI-102 — Sala Multimedia 2",
+                            "CETEFI-103 — Sala de Estudio y Biblioteca"
+                        ]),
+                        lab: [],
+                        taller: [],
+                        oficina: crearListaUnica([
+                            "CETEFI-O101 — Oficina Coordinador 1",
+                            "CETEFI-O102 — Oficina Coordinador 2"
+                        ]),
+                        especial: crearListaUnica([
+                            "CETEFI-E101 — Control",
+                            "CETEFI-E102 — Bodega de Aseo",
+                            "CETEFI-E103 — Sala de Máquinas",
+                            "CETEFI-E104 — Tableros Eléctricos",
+                            "CETEFI-E105 — Central Telefónica",
+                            "CETEFI-E106 — Videoteca y Archivos Audiovisuales"
+                        ]),
+                        salon: [],
+                        computacion: []
+                    }),
+                    "Piso 2": crearNomenclaturaPiso({
+                        sala: crearListaUnica([
+                            "CETEFI-201 — Sala de Reuniones 1",
+                            "CETEFI-202 — Sala de Reuniones 2",
+                            "CETEFI-203 — Sala Multipropósito"
+                        ]),
+                        lab: [],
+                        taller: [],
+                        oficina: crearListaUnica([
+                            "CETEFI-O201 — Oficina"
+                        ]),
+                        especial: crearListaUnica([
+                            "CETEFI-E201 — Kitchen",
+                            "CETEFI-E202 — Bodega Equipos"
+                        ]),
+                        salon: [],
+                        computacion: []
+                    }),
+                    "Piso 3": crearNomenclaturaPiso({
+                        sala: [],
+                        lab: [],
+                        taller: crearListaUnica([
+                            "CETEFI-T301 — Taller N° 1 Simulación",
+                            "CETEFI-T302 — Taller N° 2 Simulación"
+                        ]),
+                        oficina: crearListaUnica([
+                            "CETEFI-O301 — Oficina Administrador",
+                            "CETEFI-O302 — Secretaría",
+                            "CETEFI-O303 — Servicios Profesionales"
+                        ]),
+                        especial: crearListaUnica([
+                            "CETEFI-E301 — Planta Libre Profesionales"
+                        ]),
+                        salon: [],
+                        computacion: []
+                    })
+                }
             },
             industrial: {
                 titulo: "Industrial",
@@ -562,7 +679,7 @@
                 pisos: ["Piso 1", "Piso 2"],
                 planos: {
                     "Piso 1": "img/INDUSTRIAL_piso1.jpg",
-                    "Piso 2": "img/INDUSTRIAL_Piso2.jpg"
+                    "Piso 2": "img/INDUSTRIAL_piso2.jpg"
                 },
                 planosMobile: {
                     "Piso 1": "img/INDUSTRIAL_piso1_mobile.jpg",
@@ -571,22 +688,92 @@
                 rotacionDesktop: 0,
                 rotacionMobile: 0,
                 pisosData: {
-                    "Piso 1": [
-                        { color: "#1A365D", texto: "Salas", items: crearPuntos(8) },
-                        { color: "#2F855A", texto: "Baños", items: crearPuntos(4) },
-                        { color: "#4A5568", texto: "Oficinas", items: crearPuntos(8) },
-                        { color: "#319795", texto: "C.E.C", items: crearPuntos(5) },
-                        { color: "#B7791F", texto: "Bodega", items: crearPuntos(1) },
-                        { color: "#D69E2E", texto: "Servicios", items: crearPuntos(2) }
-                    ],
-                    "Piso 2": [
-                        { color: "#1A365D", texto: "Salas", items: crearPuntos(5) },
-                        { color: "#2F855A", texto: "Baños", items: crearPuntos(2) },
-                        { color: "#2B6CB0", texto: "Laboratorios", items: crearPuntos(2) },
-                        { color: "#4A5568", texto: "Oficinas", items: crearPuntos(2) },
-                        { color: "#319795", texto: "C.E.C", items: crearPuntos(5) },
-                        { color: "#B7791F", texto: "Bodega", items: crearPuntos(4) }
-                    ]
+                    "Piso 1": crearNomenclaturaPiso({
+                        sala: crearListaUnica([
+                            "INDUSTRIAL-101 — Sala Auditorium",
+                            "INDUSTRIAL-102 — Aula 1",
+                            "INDUSTRIAL-103 — Aula 2",
+                            "INDUSTRIAL-104 — Aula 3",
+                            "INDUSTRIAL-105 — Aula 4",
+                            "INDUSTRIAL-106 — Sala de Clases",
+                            "INDUSTRIAL-107 — Aula 105",
+                            "INDUSTRIAL-108 — Aula 106"
+                        ]),
+                        lab: [],
+                        taller: [],
+                        oficina: crearListaUnica([
+                            "INDUSTRIAL-O101 — Oficina",
+                            "INDUSTRIAL-O102 — Oficina",
+                            "INDUSTRIAL-O103 — Oficina Académica",
+                            "INDUSTRIAL-O104 — Oficina Académica",
+                            "INDUSTRIAL-O105 — Oficina",
+                            "INDUSTRIAL-O106 — Oficina",
+                            "INDUSTRIAL-O107 — Oficina",
+                            "INDUSTRIAL-O108 — Oficina DAE",
+                            "INDUSTRIAL-O109 — Oficina DAE",
+                            "INDUSTRIAL-O110 — Oficina C.E.C.",
+                            "INDUSTRIAL-O111 — Oficina DAE"
+                        ]),
+                        especial: crearListaUnica([
+                            "INDUSTRIAL-E101 — C.E.C.",
+                            "INDUSTRIAL-E102 — Estar",
+                            "INDUSTRIAL-E103 — Bodega",
+                            "INDUSTRIAL-E104 — C.E.C.",
+                            "INDUSTRIAL-E105 — C.E.C.",
+                            "INDUSTRIAL-E106 — C.E.C."
+                        ]),
+                        salon: [],
+                        computacion: []
+                    }),
+                    "Piso 2": crearNomenclaturaPiso({
+                        sala: crearListaUnica([
+                            "INDUSTRIAL-201 — Sala N° 6",
+                            "INDUSTRIAL-202 — Sala N° 5",
+                            "INDUSTRIAL-203 — Sala de Clases",
+                            "INDUSTRIAL-204 — Sala de Clases",
+                            "INDUSTRIAL-205 — Sala de Clases",
+                            "INDUSTRIAL-206 — Sala de Reunión",
+                            "INDUSTRIAL-207 — Sala"
+                        ]),
+                        lab: crearListaUnica([
+                            "INDUSTRIAL-L201 — Laboratorio Producción",
+                            "INDUSTRIAL-L202 — Laboratorio de Tecnología"
+                        ]),
+                        taller: [],
+                        oficina: crearListaUnica([
+                            "INDUSTRIAL-O201 — Oficina",
+                            "INDUSTRIAL-O202 — Oficina Académica",
+                            "INDUSTRIAL-O203 — Oficina Académica",
+                            "INDUSTRIAL-O204 — Oficina Académica",
+                            "INDUSTRIAL-O205 — Oficina Académica",
+                            "INDUSTRIAL-O206 — Oficina Académica",
+                            "INDUSTRIAL-O207 — Oficina Académica",
+                            "INDUSTRIAL-O208 — Oficina Académica",
+                            "INDUSTRIAL-O209 — Oficina Académica",
+                            "INDUSTRIAL-O210 — Oficina Académica",
+                            "INDUSTRIAL-O211 — Oficina Académica",
+                            "INDUSTRIAL-O212 — Oficina",
+                            "INDUSTRIAL-O213 — Oficina",
+                            "INDUSTRIAL-O214 — Oficina",
+                            "INDUSTRIAL-O215 — Oficina",
+                            "INDUSTRIAL-O216 — Oficina",
+                            "INDUSTRIAL-O217 — Oficina",
+                            "INDUSTRIAL-O218 — Oficina",
+                            "INDUSTRIAL-O219 — Oficina",
+                            "INDUSTRIAL-O220 — Oficina",
+                            "INDUSTRIAL-O221 — Oficina",
+                            "INDUSTRIAL-O222 — Oficina",
+                            "INDUSTRIAL-O223 — Oficina"
+                        ]),
+                        especial: crearListaUnica([
+                            "INDUSTRIAL-E201 — Bodega",
+                            "INDUSTRIAL-E202 — Bodega",
+                            "INDUSTRIAL-E203 — Bodega",
+                            "INDUSTRIAL-E204 — Bodega"
+                        ]),
+                        salon: [],
+                        computacion: []
+                    })
                 }
             },
             minas: {
@@ -616,51 +803,87 @@
                 rotacionDesktop: 0,
                 rotacionMobile: 0,
                 pisosData: {
-                    "Piso 1": [
-                        { color: "#1A365D", texto: "Salas", items: crearPuntos(2) },
-                        { color: "#2B6CB0", texto: "Laboratorios", items: crearPuntos(3) },
-                        { color: "#4A5568", texto: "Oficinas", items: crearPuntos(3) },
-                        { color: "#B7791F", texto: "Bodega", items: crearPuntos(2) },
-                        { color: "#D97706", texto: "Taller", items: crearPuntos(3) }
-                    ],
-                    "Piso 2": [
-                        { color: "#4A5568", texto: "Oficinas", items: crearPuntos(3) }
-                    ],
-                    "Piso 3": [
-                        {
-                            color: "#1A365D",
-                            texto: "Salas",
-                            items: crearListaUnica([
-                                "Sala mecatrónica",
-                                "Sala eléctrica",
-                                "Sala de estudio"
-                            ])
-                        },
-                        {
-                            color: "#2B6CB0",
-                            texto: "Laboratorios",
-                            items: crearListaUnica([
-                                "L. Computación",
-                                "L. Electrotecnia / Eléctrico"
-                            ])
-                        },
-                        {
-                            color: "#4A5568",
-                            texto: "Oficinas",
-                            items: crearListaUnica([
-                                "Oficina académica",
-                                "Oficina par."
-                            ])
-                        },
-                        { color: "#B7791F", texto: "Bodega", items: crearListaUnica(["Bodega"]) }
-                    ],
-                    "Piso 4": [
-                        {
-                            color: "#2B6CB0",
-                            texto: "Laboratorios",
-                            items: crearListaUnica(["L. Computación"])
-                        }
-                    ]
+                    "Piso 1": crearNomenclaturaPiso({
+                        sala: crearListaUnica([
+                            "MEC1-101 — Sala de Clases"
+                        ]),
+                        lab: crearListaUnica([
+                            "MEC1-L101 — Laboratorio Máquinas Térmicas",
+                            "MEC1-L102 — Laboratorio Transferencia de Calor",
+                            "MEC1-L103 — Laboratorio Máquinas Térmicas",
+                            "MEC1-L104 — Laboratorio Térmicas",
+                            "MEC1-L105 — Laboratorio Termofluido",
+                            "MEC1-L106 — Laboratorio Máquinas Térmicas",
+                            "MEC1-L107 — Laboratorio Lubricación"
+                        ]),
+                        taller: [],
+                        oficina: crearListaUnica([
+                            "MEC1-O101 — Oficina Académica",
+                            "MEC1-O102 — Oficina Académica",
+                            "MEC1-O103 — Oficina Académica"
+                        ]),
+                        especial: crearListaUnica([
+                            "MEC1-E101 — Pañol"
+                        ]),
+                        salon: crearListaUnica([
+                            "MEC1-S101 — Salón Julio Guzmán"
+                        ]),
+                        computacion: []
+                    }),
+                    "Piso 2": crearNomenclaturaPiso({
+                        sala: [],
+                        lab: [],
+                        taller: [],
+                        oficina: crearListaUnica([
+                            "MEC1-O201 — Oficina Académica",
+                            "MEC1-O202 — Oficina Académica",
+                            "MEC1-O203 — Oficina Académica"
+                        ]),
+                        especial: [],
+                        salon: [],
+                        computacion: []
+                    }),
+                    "Piso 3": crearNomenclaturaPiso({
+                        sala: crearListaUnica([
+                            "MEC1-301 — Sala Eléctrica",
+                            "MEC1-302 — Sala Mecatrónica",
+                            "MEC1-303 — Sala de Estudio"
+                        ]),
+                        lab: crearListaUnica([
+                            "MEC1-L301 — Laboratorio Electrotecnia",
+                            "MEC1-L302 — Laboratorio Eléctrico"
+                        ]),
+                        taller: [],
+                        oficina: crearListaUnica([
+                            "MEC1-O301 — Oficina Privada",
+                            "MEC1-O302 — Oficina Académica",
+                            "MEC1-O303 — Oficina Personal",
+                            "MEC1-O304 — Oficina Académica",
+                            "MEC1-O305 — Oficina Académica"
+                        ]),
+                        especial: crearListaUnica([
+                            "MEC1-E301 — Bodega",
+                            "MEC1-E302 — S.E.C.",
+                            "MEC1-E303 — Tablero"
+                        ]),
+                        salon: [],
+                        computacion: crearListaUnica([
+                            "MEC1-C301 — Laboratorio Computación",
+                            "MEC1-C302 — Laboratorio Computación",
+                            "MEC1-C303 — Laboratorio Computación"
+                        ])
+                    }),
+                    "Piso 4": crearNomenclaturaPiso({
+                        sala: [],
+                        lab: [],
+                        taller: [],
+                        oficina: [],
+                        especial: [],
+                        salon: [],
+                        computacion: crearListaUnica([
+                            "MEC1-C401 — Laboratorio Computaciones"
+                        ])
+                    })
                 }
             },
             mecanica2: {
@@ -683,63 +906,68 @@
                 rotacionDesktop: 0,
                 rotacionMobile: 0,
                 pisosData: {
-                    "Piso 1": [
-                        {
-                            color: "#1A365D",
-                            texto: "Salas",
-                            items: crearListaUnica(["Sala de metrología"])
-                        },
-                        {
-                            color: "#2F855A",
-                            texto: "Baños",
-                            items: crearListaUnica(["Baño masculino"])
-                        },
-                        {
-                            color: "#2B6CB0",
-                            texto: "Laboratorios",
-                            items: crearListaUnica([
-                                "L. Control mecánico",
-                                "Tratamiento térmico",
-                                "L. Lubricación"
-                            ])
-                        },
-                        {
-                            color: "#4A5568",
-                            texto: "Oficinas",
-                            items: crearListaUnica(["Oficina académica"])
-                        },
-                        {
-                            color: "#553C9A",
-                            texto: "Departamentos",
-                            items: crearListaUnica(["Salón Julio Guzmán"])
-                        }
-                    ],
-                    "Piso 2": [
-                        { color: "#4A5568", texto: "Oficinas", items: crearPuntos(3) }
-                    ],
-                    "Piso 3": [
-                        {
-                            color: "#1A365D",
-                            texto: "Salas",
-                            items: crearListaUnica([
-                                "IDMEC301",
-                                "IDMEC302",
-                                "IDMEC303"
-                            ])
-                        },
-                        {
-                            color: "#4A5568",
-                            texto: "Oficinas",
-                            items: crearListaUnica(["Oficinas"])
-                        }
-                    ],
-                    "Piso 4": [
-                        {
-                            color: "#1A365D",
-                            texto: "Salas",
-                            items: crearListaUnica(["Sala de proyecciones"])
-                        }
-                    ]
+                    "Piso 1": crearNomenclaturaPiso({
+                        sala: crearListaUnica([
+                            "MEC2-101 — Sala de Clases Metrología"
+                        ]),
+                        lab: crearListaUnica([
+                            "MEC2-L101 — Laboratorio Control Mecánico",
+                            "MEC2-L102 — Laboratorio Máquinas y Herramientas",
+                            "MEC2-L103 — Laboratorio Lubricación",
+                            "MEC2-L104 — Laboratorio Tratamiento Térmico",
+                            "MEC2-L105 — Laboratorio Tratamiento Térmico"
+                        ]),
+                        taller: [],
+                        oficina: crearListaUnica([
+                            "MEC2-O101 — Oficina Académica"
+                        ]),
+                        especial: crearListaUnica([
+                            "MEC2-E101 — Bodega"
+                        ]),
+                        salon: [],
+                        computacion: []
+                    }),
+                    "Piso 2": crearNomenclaturaPiso({
+                        sala: [],
+                        lab: [],
+                        taller: [],
+                        oficina: crearListaUnica([
+                            "MEC2-O201 — Oficina Académica",
+                            "MEC2-O202 — Oficina Académica",
+                            "MEC2-O203 — Oficina Académica"
+                        ]),
+                        especial: [],
+                        salon: [],
+                        computacion: []
+                    }),
+                    "Piso 3": crearNomenclaturaPiso({
+                        sala: crearListaUnica([
+                            "MEC2-301 — Aula 217",
+                            "MEC2-302 — Aula 216",
+                            "MEC2-303 — Aula 215"
+                        ]),
+                        lab: [],
+                        taller: [],
+                        oficina: crearListaUnica([
+                            "MEC2-O301 — Oficina Académica",
+                            "MEC2-O302 — Oficina Académica",
+                            "MEC2-O303 — Oficina Académica"
+                        ]),
+                        especial: [],
+                        salon: [],
+                        computacion: []
+                    }),
+                    "Piso 4": crearNomenclaturaPiso({
+                        sala: crearListaUnica([
+                            "MEC2-401 — Sala de Proyecciones"
+                        ]),
+                        lab: [],
+                        taller: [],
+                        oficina: [],
+                        especial: [],
+                        salon: [],
+                        computacion: []
+                    })
                 }
             },
             dgae: {
@@ -758,23 +986,68 @@
                 rotacionDesktop: 0,
                 rotacionMobile: 0,
                 pisosData: {
-                    "Piso 1": [
-                        { color: "#1A365D", texto: "Salas", items: crearPuntos(8) },
-                        { color: "#2F855A", texto: "Baños", items: crearPuntos(6) },
-                        { color: "#2B6CB0", texto: "Laboratorios", items: crearPuntos(1) },
-                        { color: "#4A5568", texto: "Oficinas", items: crearPuntos(5) },
-                        { color: "#B7791F", texto: "Bodega", items: crearPuntos(6) },
-                        { color: "#D97706", texto: "Taller", items: crearPuntos(1) }
-                    ],
-                    "Piso 2": [
-                        {
-                            color: "#1A365D",
-                            texto: "Salas",
-                            items: crearListaUnica(["Sala de reuniones"])
-                        },
-                        { color: "#4A5568", texto: "Oficinas", items: crearPuntos(10) },
-                        { color: "#B7791F", texto: "Bodega", items: crearPuntos(2) }
-                    ]
+                    "Piso 1": crearNomenclaturaPiso({
+                        sala: crearListaUnica([
+                            "DGAE-101 — Sala de Clases Fund. 2",
+                            "DGAE-102 — Sala de Clases Fund. 2",
+                            "DGAE-103 — Sala de Clases Fund. 5",
+                            "DGAE-104 — Sala de Clases Fund. 6",
+                            "DGAE-105 — Sala de Clases Fund. 6",
+                            "DGAE-106 — Sala Microfilm",
+                            "DGAE-107 — Sala Reuniones y Trabajo"
+                        ]),
+                        lab: crearListaUnica([
+                            "DGAE-L101 — Laboratorio Certificación Eléctrica"
+                        ]),
+                        taller: crearListaUnica([
+                            "DGAE-T101 — Taller Elaboración de Materiales"
+                        ]),
+                        oficina: crearListaUnica([
+                            "DGAE-O101 — Oficina Académica",
+                            "DGAE-O102 — Oficina",
+                            "DGAE-O103 — Oficina Académica",
+                            "DGAE-O104 — Oficina Secretaría",
+                            "DGAE-O105 — Oficina Dirección Departamento Mecánica"
+                        ]),
+                        especial: crearListaUnica([
+                            "DGAE-E101 — Bodega",
+                            "DGAE-E102 — Bodega",
+                            "DGAE-E103 — Sala Aseo",
+                            "DGAE-E104 — Biblioteca Externa",
+                            "DGAE-E105 — Archivo Materiales",
+                            "DGAE-E106 — Bodega"
+                        ]),
+                        salon: [],
+                        computacion: crearListaUnica([
+                            "DGAE-C101 — Sala Computación"
+                        ])
+                    }),
+                    "Piso 2": crearNomenclaturaPiso({
+                        sala: crearListaUnica([
+                            "DGAE-201 — Sala de Reunión",
+                            "DGAE-202 — Sala Extracurricular"
+                        ]),
+                        lab: [],
+                        taller: [],
+                        oficina: crearListaUnica([
+                            "DGAE-O201 — Oficina Administrativa",
+                            "DGAE-O202 — Oficina",
+                            "DGAE-O203 — Oficina Jefe Extracurricular",
+                            "DGAE-O204 — Secretaría Bienestar Estudiantil",
+                            "DGAE-O205 — Oficina Periodista",
+                            "DGAE-O206 — Oficina Jefe Bienestar Estudiantil",
+                            "DGAE-O207 — Oficina Gestión",
+                            "DGAE-O208 — Oficina Secretaría Dirección",
+                            "DGAE-O209 — Oficina Director"
+                        ]),
+                        especial: crearListaUnica([
+                            "DGAE-E201 — Fotocopiado",
+                            "DGAE-E202 — Bodega",
+                            "DGAE-E203 — Bodega"
+                        ]),
+                        salon: [],
+                        computacion: []
+                    })
                 }
             },
             biblioteca: {
@@ -785,6 +1058,253 @@
                 nomenclatura: nomenclaturaBase
             }
         };
+
+        // ==========================================
+        // ÍNDICE DE BÚSQUEDA POR CÓDIGO Y NOMBRE
+        // ==========================================
+        function construirIndiceBusqueda() {
+            const indice = [];
+
+            Object.entries(datosSectores).forEach(([claveSector, info]) => {
+                (info.pisos || []).forEach((nombrePiso) => {
+                    const categorias = (info.pisosData && info.pisosData[nombrePiso])
+                        ? info.pisosData[nombrePiso]
+                        : (info.nomenclatura || []);
+
+                    categorias.forEach((cat) => {
+                        const nombreCategoria = cat.texto || "";
+                        const colorHex = obtenerColorHex(cat.color);
+
+                        (cat.items || []).forEach((detalle, idxDetalle) => {
+                            if (!detalle || detalle.trim() === "...") return;
+
+                            const partes = detalle.split(/\s+[—–-]\s+/);
+                            const tieneSeparador = partes.length > 1;
+                            const codigo = tieneSeparador ? partes[0].trim() : "";
+                            const nombreEspacio = tieneSeparador ? partes.slice(1).join(" — ").trim() : detalle.trim();
+
+                            const textoCompleto = `${info.titulo} ${nombrePiso} ${nombreCategoria} ${detalle}`;
+                            indice.push({
+                                claveSector,
+                                nombreEdificio: info.titulo,
+                                nombrePiso,
+                                categoria: nombreCategoria,
+                                colorHex,
+                                detalle,
+                                codigo,
+                                nombreEspacio,
+                                idBase: `${claveSector}-${nombrePiso.replace(/\s+/g, '-')}-${idxDetalle}`,
+                                textoNormalizado: normalizarTexto(textoCompleto),
+                                codigoNormalizado: normalizarTexto(codigo),
+                                nombreNormalizado: normalizarTexto(nombreEspacio)
+                            });
+                        });
+                    });
+                });
+            });
+
+            return indice;
+        }
+
+        const indiceBusqueda = construirIndiceBusqueda();
+        let resultadosActuales = [];
+        let indiceSeleccionadoTeclado = -1;
+
+        function buscarEspacios(termino) {
+            const consulta = normalizarTexto(termino);
+            if (!consulta) return [];
+
+            const tokens = consulta.split(/\s+/).filter(Boolean);
+
+            return indiceBusqueda
+                .map((entry) => {
+                    if (!tokens.every((t) => entry.textoNormalizado.includes(t))) {
+                        return null;
+                    }
+
+                    let puntaje = 1;
+                    if (entry.codigoNormalizado === consulta) puntaje = 100;
+                    else if (entry.codigoNormalizado.startsWith(consulta)) puntaje = 80;
+                    else if (entry.codigoNormalizado.includes(consulta)) puntaje = 60;
+                    else if (entry.nombreNormalizado.startsWith(consulta)) puntaje = 50;
+                    else if (entry.nombreNormalizado.includes(consulta)) puntaje = 35;
+                    else if (normalizarTexto(entry.nombreEdificio).includes(consulta)) puntaje = 20;
+
+                    return { entry, puntaje };
+                })
+                .filter(Boolean)
+                .sort((a, b) => b.puntaje - a.puntaje || a.entry.detalle.localeCompare(b.entry.detalle))
+                .slice(0, 12)
+                .map((item) => item.entry);
+        }
+
+        function renderizarResultadosBusqueda(resultados, termino) {
+            const contenedor = document.getElementById('resultados-busqueda');
+            resultadosActuales = resultados;
+            indiceSeleccionadoTeclado = -1;
+
+            if (!termino.trim()) {
+                contenedor.classList.add('hidden');
+                contenedor.innerHTML = '';
+                return;
+            }
+
+            if (resultados.length === 0) {
+                contenedor.innerHTML = `
+                    <div class="p-5 text-center text-sm text-slate-500">
+                        No se encontraron salas, códigos o espacios para <span class="font-semibold text-slate-700">"${escaparHtml(termino)}"</span>.
+                    </div>
+                `;
+                contenedor.classList.remove('hidden');
+                return;
+            }
+
+            contenedor.innerHTML = resultados.map((item, idx) => {
+                const tituloLinea = item.codigo
+                    ? `<span class="font-extrabold text-blue-950">${escaparHtml(item.codigo)}</span> <span class="text-slate-400 mx-1">—</span> <span class="font-semibold text-slate-800">${escaparHtml(item.nombreEspacio)}</span>`
+                    : `<span class="font-bold text-slate-800">${escaparHtml(item.nombreEspacio)}</span>`;
+
+                return `
+                    <button type="button"
+                            data-idx="${idx}"
+                            onclick="irAResultadoBusqueda(${idx})"
+                            class="resultado-item w-full px-4 py-3 text-left hover:bg-blue-50/80 focus:bg-blue-50 focus:outline-none transition-colors flex items-center justify-between gap-3">
+                        <div class="flex items-start gap-3 min-w-0">
+                            <span style="background-color: ${item.colorHex};"
+                                  class="w-3.5 h-3.5 rounded-sm mt-1 shrink-0"></span>
+                            <div class="min-w-0">
+                                <div class="text-xs sm:text-sm truncate">${tituloLinea}</div>
+                                <div class="text-[11px] text-slate-500 mt-0.5 flex flex-wrap items-center gap-1.5">
+                                    <span class="font-bold text-blue-900">${escaparHtml(item.nombreEdificio)}</span>
+                                    <span>•</span>
+                                    <span class="font-semibold text-slate-700">${escaparHtml(item.nombrePiso)}</span>
+                                    <span>•</span>
+                                    <span>${escaparHtml(item.categoria)}</span>
+                                </div>
+                            </div>
+                        </div>
+                        <span class="inline-flex items-center text-[11px] font-bold text-blue-900 bg-blue-100/80 px-2.5 py-1 rounded-full shrink-0">
+                            Ver piso <i data-lucide="arrow-right" class="w-3 h-3 ml-1"></i>
+                        </span>
+                    </button>
+                `;
+            }).join('');
+
+            contenedor.classList.remove('hidden');
+            lucide.createIcons();
+        }
+
+        function actualizarSeleccionTeclado() {
+            const botones = document.querySelectorAll('.resultado-item');
+            botones.forEach((btn, idx) => {
+                if (idx === indiceSeleccionadoTeclado) {
+                    btn.classList.add('bg-blue-50', 'ring-2', 'ring-inset', 'ring-blue-500/40');
+                    btn.scrollIntoView({ block: 'nearest' });
+                } else {
+                    btn.classList.remove('bg-blue-50', 'ring-2', 'ring-inset', 'ring-blue-500/40');
+                }
+            });
+        }
+
+        function irAResultadoBusqueda(idx) {
+            const item = resultadosActuales[idx];
+            if (!item) return;
+
+            document.getElementById('resultados-busqueda').classList.add('hidden');
+            abrirSector(item.claveSector, item.nombrePiso, item);
+        }
+
+        function limpiarBusqueda() {
+            const input = document.getElementById('input-buscador');
+            const btnLimpiar = document.getElementById('btn-limpiar-busqueda');
+            input.value = '';
+            btnLimpiar.classList.add('hidden');
+            renderizarResultadosBusqueda([], '');
+            input.focus();
+        }
+
+        function resaltarItemEncontrado(itemObjetivo) {
+            const info = datosSectores[itemObjetivo.claveSector];
+            if (!info) return;
+
+            const categorias = (info.pisosData && info.pisosData[itemObjetivo.nombrePiso])
+                ? info.pisosData[itemObjetivo.nombrePiso]
+                : (info.nomenclatura || []);
+
+            const catIdx = categorias.findIndex(
+                (c) => c.texto === itemObjetivo.categoria && (c.items || []).includes(itemObjetivo.detalle)
+            );
+            if (catIdx === -1) return;
+
+            const idBase = `${itemObjetivo.claveSector}-${itemObjetivo.nombrePiso.replace(/\s+/g, '-')}-${catIdx}`;
+            const sublista = document.getElementById(`sublista-${idBase}`);
+            const chevron = document.getElementById(`chevron-${idBase}`);
+
+            if (sublista && sublista.classList.contains('hidden')) {
+                sublista.classList.remove('hidden');
+                if (chevron) chevron.classList.add('rotate-180');
+            }
+
+            const fila = document.getElementById(`detalle-item-${idBase}-${normalizarTexto(itemObjetivo.detalle).replace(/[^a-z0-9]+/g, '-')}`);
+            if (fila) {
+                fila.classList.add('item-destacado');
+                fila.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                setTimeout(() => {
+                    fila.classList.remove('item-destacado');
+                }, 2600);
+            }
+        }
+
+        // Eventos del buscador
+        const inputBuscador = document.getElementById('input-buscador');
+        const btnLimpiarBusqueda = document.getElementById('btn-limpiar-busqueda');
+
+        inputBuscador.addEventListener('input', (e) => {
+            const valor = e.target.value;
+            if (valor.trim()) {
+                btnLimpiarBusqueda.classList.remove('hidden');
+            } else {
+                btnLimpiarBusqueda.classList.add('hidden');
+            }
+            const encontrados = buscarEspacios(valor);
+            renderizarResultadosBusqueda(encontrados, valor);
+        });
+
+        inputBuscador.addEventListener('focus', () => {
+            if (inputBuscador.value.trim()) {
+                const encontrados = buscarEspacios(inputBuscador.value);
+                renderizarResultadosBusqueda(encontrados, inputBuscador.value);
+            }
+        });
+
+        inputBuscador.addEventListener('keydown', (e) => {
+            const dropdown = document.getElementById('resultados-busqueda');
+            if (dropdown.classList.contains('hidden') || resultadosActuales.length === 0) return;
+
+            if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                indiceSeleccionadoTeclado = (indiceSeleccionadoTeclado + 1) % resultadosActuales.length;
+                actualizarSeleccionTeclado();
+            } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                indiceSeleccionadoTeclado = (indiceSeleccionadoTeclado - 1 + resultadosActuales.length) % resultadosActuales.length;
+                actualizarSeleccionTeclado();
+            } else if (e.key === 'Enter') {
+                e.preventDefault();
+                const destino = indiceSeleccionadoTeclado >= 0 ? indiceSeleccionadoTeclado : 0;
+                irAResultadoBusqueda(destino);
+            } else if (e.key === 'Escape') {
+                dropdown.classList.add('hidden');
+            }
+        });
+
+        document.addEventListener('click', (e) => {
+            const wrapper = document.getElementById('buscador-wrapper');
+            const dropdown = document.getElementById('resultados-busqueda');
+            if (wrapper && dropdown && !wrapper.contains(e.target)) {
+                dropdown.classList.add('hidden');
+            }
+        });
 
         let sectorActualClave = null;
         let pisoActualNombre = null;
@@ -803,10 +1323,10 @@
         let escalaPinchInicial = 1;
 
         function obtenerColorHex(colorValor) {
-            if (!colorValor) return "#1A365D";
+            if (!colorValor) return "#1E3A8A";
             if (colorValor.startsWith("#")) return colorValor;
             const match = colorValor.match(/#([0-9A-Fa-f]{6})/);
-            return match ? `#${match[1]}` : "#1A365D";
+            return match ? `#${match[1]}` : "#1E3A8A";
         }
 
         function aplicarTransformacionImagen() {
@@ -911,15 +1431,19 @@
             const chevronId = `chevron-${idBase}`;
 
             const listaItems = item.items || [];
-            const subItemsHtml = listaItems.map((detalle, i) => `
-                <div class="flex items-center px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200/70">
-                    <span style="background-color: ${hexColor};"
-                          class="w-5 h-5 rounded-full text-white text-[11px] font-bold flex items-center justify-center mr-2.5 shrink-0">
-                        ${i + 1}
-                    </span>
-                    <span class="text-slate-600 text-xs font-medium">${detalle}</span>
-                </div>
-            `).join('');
+            const subItemsHtml = listaItems.map((detalle, i) => {
+                const slugDetalle = normalizarTexto(detalle).replace(/[^a-z0-9]+/g, '-');
+                return `
+                    <div id="detalle-item-${idBase}-${slugDetalle}"
+                         class="flex items-center px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200/70 transition-all duration-300">
+                        <span style="background-color: ${hexColor};"
+                              class="w-5 h-5 rounded-full text-white text-[11px] font-bold flex items-center justify-center mr-2.5 shrink-0">
+                            ${i + 1}
+                        </span>
+                        <span class="text-slate-700 text-xs font-medium">${escaparHtml(detalle)}</span>
+                    </div>
+                `;
+            }).join('');
 
             card.innerHTML = `
                 <button type="button"
@@ -928,7 +1452,7 @@
                     <span class="flex items-center min-w-0">
                         <span style="background-color: ${hexColor};"
                               class="w-4 h-4 rounded-md mr-2.5 shrink-0 shadow-2xs"></span>
-                        <span class="text-slate-800 font-semibold text-xs sm:text-sm truncate">${item.texto}</span>
+                        <span class="text-slate-800 font-semibold text-xs sm:text-sm truncate">${escaparHtml(item.texto)}</span>
                     </span>
                     <i id="${chevronId}" data-lucide="chevron-down" class="w-4 h-4 text-slate-400 shrink-0 ml-2 transition-transform duration-200"></i>
                 </button>
@@ -962,7 +1486,7 @@
                     headerGrupo.className = "flex items-center gap-2";
                     headerGrupo.innerHTML = `
                         <span class="text-xs font-extrabold tracking-wider uppercase text-blue-950 bg-blue-100/80 border border-blue-200 px-3 py-1 rounded-lg">
-                            ${grupo.subtitulo}
+                            ${escaparHtml(grupo.subtitulo)}
                         </span>
                         <div class="h-px bg-slate-200 flex-grow"></div>
                     `;
@@ -1008,7 +1532,7 @@
             lucide.createIcons();
         }
 
-        function abrirSector(clave) {
+        function abrirSector(clave, pisoObjetivo = null, itemObjetivo = null) {
             const info = datosSectores[clave];
             if (!info) return;
 
@@ -1021,12 +1545,15 @@
             const contenedorPisos = document.getElementById('contenedor-pisos');
             contenedorPisos.innerHTML = '';
 
-            const primerPiso = info.pisos[0];
-            pisoActualNombre = primerPiso;
+            const pisoInicial = (pisoObjetivo && info.pisos.includes(pisoObjetivo))
+                ? pisoObjetivo
+                : info.pisos[0];
+            pisoActualNombre = pisoInicial;
 
-            info.pisos.forEach((piso, index) => {
+            info.pisos.forEach((piso) => {
+                const estaActivo = piso === pisoInicial;
                 const btn = document.createElement('button');
-                btn.className = index === 0
+                btn.className = estaActivo
                     ? "btn-piso px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-bold bg-white text-blue-950 shadow-sm transition-all"
                     : "btn-piso px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold bg-white/10 text-white hover:bg-white/20 transition-all";
                 btn.textContent = piso;
@@ -1034,14 +1561,20 @@
                 contenedorPisos.appendChild(btn);
             });
 
-            renderizarNomenclatura(clave, primerPiso);
-            actualizarVisorPlano(clave, info.titulo, primerPiso);
+            renderizarNomenclatura(clave, pisoInicial);
+            actualizarVisorPlano(clave, info.titulo, pisoInicial);
 
             document.getElementById('vista-portada').classList.add('hidden');
             const vistaDetalle = document.getElementById('vista-detalle');
             vistaDetalle.classList.remove('hidden');
 
-            window.scrollTo({ top: 0, behavior: 'smooth' });
+            if (itemObjetivo) {
+                requestAnimationFrame(() => {
+                    resaltarItemEncontrado(itemObjetivo);
+                });
+            } else {
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+            }
         }
 
         function toggleNomenclatura(subId, chevronId) {
@@ -1122,7 +1655,7 @@
                     <div id="escenario-zoom" class="w-full h-full flex items-center justify-center cursor-grab active:cursor-grabbing overflow-hidden">
                         <img id="imagen-plano-zoom"
                              src="${rutaImagen}"
-                             alt="Plano de ${tituloSector} (${nombrePiso})"
+                             alt="Plano de ${escaparHtml(tituloSector)} (${escaparHtml(nombrePiso)})"
                              draggable="false"
                              class="${clasesImagen}" />
                     </div>
@@ -1145,7 +1678,7 @@
                     <div class="bg-blue-100 text-blue-900 p-4 rounded-full mb-3 shadow-inner">
                         <i data-lucide="compass" class="w-9 h-9"></i>
                     </div>
-                    <p id="plano-titulo" class="font-bold text-blue-950 text-xl mb-1">Plano de ${tituloSector} (${nombrePiso})</p>
+                    <p id="plano-titulo" class="font-bold text-blue-950 text-xl mb-1">Plano de ${escaparHtml(tituloSector)} (${escaparHtml(nombrePiso)})</p>
                     <p class="text-sm text-slate-500 max-w-md">
                         Espacio reservado para la imagen o diagrama interactivo correspondiente a este nivel.
                     </p>
