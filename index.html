@@ -541,6 +541,13 @@
                 etiqueta: "ID Norte • Centro Tecnológico",
                 tituloSeccion: "Nomenclatura",
                 pisos: ["Piso 1", "Piso 2", "Piso 3", "Piso 4"],
+                planos: {
+                    "Piso 1": "img/cetefi_piso1.jpg",
+                    "Piso 2": "img/cetefi_piso2.jpg",
+                    "Piso 3": "img/cetefi_piso3.jpg"
+                },
+                rotacionDesktop: 0,
+                rotacionMobile: 0,
                 nomenclatura: nomenclaturaBase
             },
             industrial: {
@@ -548,6 +555,12 @@
                 etiqueta: "ID Norte • Departamento de Ingeniería",
                 tituloSeccion: "Nomenclatura",
                 pisos: ["Piso 1", "Piso 2"],
+                planos: {
+                    "Piso 1": "img/industrial_piso1.jpg",
+                    "Piso 2": "img/industrial_piso2.jpg"
+                },
+                rotacionDesktop: 0,
+                rotacionMobile: 0,
                 pisosData: {
                     "Piso 1": [
                         { color: "#1A365D", texto: "Salas", items: crearPuntos(8) },
@@ -580,7 +593,10 @@
                 tituloSeccion: "Nomenclatura",
                 pisos: ["Piso 1", "Piso 2", "Piso 3", "Piso 4"],
                 planos: {
-                    "Piso 1": "img/mec1_piso1.jpg"
+                    "Piso 1": "img/mec1_piso1.jpg",
+                    "Piso 2": "img/mec1_piso2.jpg",
+                    "Piso 3": "img/mec1_piso3.jpg",
+                    "Piso 4": "img/mec1_piso4.jpg"
                 },
                 planosMobile: {
                     "Piso 1": "img/mec1_piso1_mobile.jpg"
@@ -641,7 +657,10 @@
                 tituloSeccion: "Nomenclatura",
                 pisos: ["Piso 1", "Piso 2", "Piso 3", "Piso 4"],
                 planos: {
-                    "Piso 3": "img/mec2_piso3.jpg"
+                    "Piso 1": "img/mec2_piso1.jpg",
+                    "Piso 2": "img/mec2_piso2.jpg",
+                    "Piso 3": "img/mec2_piso3.jpg",
+                    "Piso 4": "img/mec2_piso4.jpg"
                 },
                 planosMobile: {
                     "Piso 3": "img/mec2_piso3_mobile.jpg"
@@ -714,7 +733,8 @@
                 tituloSeccion: "Nomenclatura",
                 pisos: ["Piso 1", "Piso 2"],
                 planos: {
-                    "Piso 1": "img/dgae_piso1.jpg"
+                    "Piso 1": "img/dgae_piso1.jpg",
+                    "Piso 2": "img/dgae_piso2.jpg"
                 },
                 planosMobile: {
                     "Piso 1": "img/dgae_piso1_mobile.jpg"
@@ -948,7 +968,6 @@
                     ? info.pisosData[nombrePiso]
                     : (info.nomenclatura || []);
 
-                // Elimina automáticamente cualquier categoría con 0 elementos en este piso
                 const itemsNom = itemsNomRaw.filter(item => item.items && item.items.length > 0);
 
                 if (itemsNom.length === 0) {
