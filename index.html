@@ -450,7 +450,7 @@
                             </div>
                             <span class="text-xs text-slate-500 flex items-center">
                                 <i data-lucide="info" class="w-3.5 h-3.5 mr-1.5 text-blue-700 shrink-0"></i>
-                                Toca una categoría para desplegar su contenido hacia abajo.
+                                Ubica el color y número en el plano y toca la categoría para ver su sala.
                             </span>
                         </div>
 
@@ -477,10 +477,6 @@
     <script>
         lucide.createIcons();
 
-        function crearPuntos(cantidad) {
-            return Array.from({ length: Math.max(0, cantidad) }, () => "...");
-        }
-
         function crearListaUnica(etiquetas) {
             const vistos = new Set();
             const resultado = [];
@@ -492,6 +488,10 @@
                 }
             }
             return resultado;
+        }
+
+        function crearNomenclaturaNumerada(prefijo, cantidad) {
+            return Array.from({ length: Math.max(0, cantidad) }, (_, idx) => `${prefijo} ${idx + 1}`);
         }
 
         function normalizarTexto(texto = "") {
@@ -511,7 +511,7 @@
                 .replace(/"/g, "&quot;");
         }
 
-        // Paleta oficial de 7 colores bien diferenciados y armónicos con la interfaz ULS
+        // Paleta oficial de colores por tipo de espacio
         const COLORES_ESPACIOS = {
             sala: "#1E3A8A",        // Azul marino profundo
             lab: "#059669",         // Verde esmeralda
@@ -519,12 +519,13 @@
             oficina: "#475569",     // Pizarra / Gris azulado
             especial: "#DC2626",    // Carmesí / Rojo institucional
             salon: "#7C3AED",       // Púrpura / Violeta real
-            computacion: "#0891B2"  // Turquesa / Cian
+            computacion: "#0891B2", // Turquesa / Cian
+            banos: "#4ADE80"        // Verde brillante para baños
         };
 
-        // Genera siempre las 7 categorías estándar por piso sin indicadores en el nombre
+        // Genera las categorías estándar por piso sin indicadores en el nombre
         function crearNomenclaturaPiso(datos = {}) {
-            return [
+            const base = [
                 { color: COLORES_ESPACIOS.sala, texto: "Sala", items: datos.sala || [] },
                 { color: COLORES_ESPACIOS.lab, texto: "Lab", items: datos.lab || [] },
                 { color: COLORES_ESPACIOS.taller, texto: "Taller", items: datos.taller || [] },
@@ -533,6 +534,17 @@
                 { color: COLORES_ESPACIOS.salon, texto: "Salón", items: datos.salon || [] },
                 { color: COLORES_ESPACIOS.computacion, texto: "Computación", items: datos.computacion || [] }
             ];
+
+            if (Array.isArray(datos.banos) && datos.banos.length > 0) {
+                base.push({
+                    color: COLORES_ESPACIOS.banos,
+                    texto: "Baños",
+                    items: datos.banos,
+                    excluirBuscador: true
+                });
+            }
+
+            return base;
         }
 
         const nomenclaturaBase = crearNomenclaturaPiso({
@@ -632,7 +644,8 @@
                             "CETEFI-E106 — Videoteca y Archivos Audiovisuales"
                         ]),
                         salon: [],
-                        computacion: []
+                        computacion: [],
+                        banos: crearNomenclaturaNumerada("Baño", 3)
                     }),
                     "Piso 2": crearNomenclaturaPiso({
                         sala: crearListaUnica([
@@ -646,11 +659,11 @@
                             "CETEFI-O201 — Oficina"
                         ]),
                         especial: crearListaUnica([
-                            "CETEFI-E201 — Kitchen",
-                            "CETEFI-E202 — Bodega Equipos"
+                            "CETEFI-E201 — Bodega / Servicio"
                         ]),
                         salon: [],
-                        computacion: []
+                        computacion: [],
+                        banos: crearNomenclaturaNumerada("Baño", 3)
                     }),
                     "Piso 3": crearNomenclaturaPiso({
                         sala: [],
@@ -668,7 +681,8 @@
                             "CETEFI-E301 — Planta Libre Profesionales"
                         ]),
                         salon: [],
-                        computacion: []
+                        computacion: [],
+                        banos: crearNomenclaturaNumerada("Baño", 2)
                     })
                 }
             },
@@ -1020,7 +1034,8 @@
                         salon: [],
                         computacion: crearListaUnica([
                             "DGAE-C101 — Sala Computación"
-                        ])
+                        ]),
+                        banos: crearNomenclaturaNumerada("Baño", 6)
                     }),
                     "Piso 2": crearNomenclaturaPiso({
                         sala: crearListaUnica([
@@ -1046,7 +1061,8 @@
                             "DGAE-E203 — Bodega"
                         ]),
                         salon: [],
-                        computacion: []
+                        computacion: [],
+                        banos: crearNomenclaturaNumerada("Baño", 1)
                     })
                 }
             },
@@ -1071,7 +1087,9 @@
                         ? info.pisosData[nombrePiso]
                         : (info.nomenclatura || []);
 
-                    categorias.forEach((cat) => {
+                    categorias.forEach((cat, idxCat) => {
+                        if (cat.excluirBuscador) return;
+
                         const nombreCategoria = cat.texto || "";
                         const colorHex = obtenerColorHex(cat.color);
 
@@ -1089,11 +1107,12 @@
                                 nombreEdificio: info.titulo,
                                 nombrePiso,
                                 categoria: nombreCategoria,
+                                idxCat,
+                                idxDetalle,
                                 colorHex,
                                 detalle,
                                 codigo,
                                 nombreEspacio,
-                                idBase: `${claveSector}-${nombrePiso.replace(/\s+/g, '-')}-${idxDetalle}`,
                                 textoNormalizado: normalizarTexto(textoCompleto),
                                 codigoNormalizado: normalizarTexto(codigo),
                                 nombreNormalizado: normalizarTexto(nombreEspacio)
@@ -1245,7 +1264,8 @@
                 if (chevron) chevron.classList.add('rotate-180');
             }
 
-            const fila = document.getElementById(`detalle-item-${idBase}-${normalizarTexto(itemObjetivo.detalle).replace(/[^a-z0-9]+/g, '-')}`);
+            const slugDetalle = normalizarTexto(itemObjetivo.detalle).replace(/[^a-z0-9]+/g, '-');
+            const fila = document.getElementById(`detalle-item-${idBase}-${slugDetalle}`);
             if (fila) {
                 fila.classList.add('item-destacado');
                 fila.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -1306,12 +1326,14 @@
             }
         });
 
+        // ==========================================
+        // ESTADO DE VISTA Y ZOOM DEL PLANO
+        // ==========================================
         let sectorActualClave = null;
         let pisoActualNombre = null;
         let tituloSectorActual = null;
         let esVistaMovilActual = window.innerWidth < 768;
 
-        // Estado de zoom, rotación y arrastre (pan)
         let escalaZoom = 1;
         let rotacionActual = 0;
         let posX = 0;
